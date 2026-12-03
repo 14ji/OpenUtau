@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+﻿<UserControl xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -742,9 +742,7 @@
         </Grid>
       </Border>
       <Grid Grid.Row="3" Grid.Column="1">
-        <Border HorizontalAlignment="Right" VerticalAlignment="Stretch">
-          <c:LyricBox Name="LyricBox" Width="360" LostFocus="LyricBoxLostFocus"/>
-        </Border>
+        <c:LyricBox Name="LyricBox" Width="360" HorizontalAlignment="Right" VerticalAlignment="Stretch" LostFocus="LyricBoxLostFocus"/>
       </Grid>
       <Border Grid.Row="5" Grid.Column="1" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
               IsVisible="{Binding NotesViewModel.ShowExpressions}" BoxShadow="inset 0 0 5 1 #3F000000"

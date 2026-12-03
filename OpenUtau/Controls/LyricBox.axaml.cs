@@ -1,7 +1,9 @@
 ﻿using System;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Threading;
 using OpenUtau.App.ViewModels;
 using OpenUtau.Core;
@@ -160,7 +162,7 @@ namespace OpenUtau.App.Controls {
             EndEdit(true);
             if (tabTo != null && focusNote != null && text != null && part != null) {
                 DocManager.Inst.ExecuteCmd(new FocusNoteNotification(part, focusNote));
-                Show(part, tabTo, text);
+                Show(part, tabTo, text, null, true);
             }
         }
 
@@ -172,7 +174,30 @@ namespace OpenUtau.App.Controls {
             EndEdit(true);
         }
 
-        public void Show(UVoicePart part, LyricBoxNoteOrPhoneme noteOrPhoneme, string text) {
+        // Right edge, full height (default), or at a point of the parent panel (Shift + right click).
+        private void Place(Point? at) {
+            var area = (Parent as Control)?.Bounds ?? default;
+            if (at == null || area.Width <= 0 || area.Height <= 0) {
+                HorizontalAlignment = HorizontalAlignment.Right;
+                VerticalAlignment = VerticalAlignment.Stretch;
+                Margin = new Thickness(0);
+                Height = double.NaN;
+                return;
+            }
+            double boxWidth = 360;
+            double boxHeight = Math.Min(area.Height, Math.Max(240, area.Height * 0.8));
+            double x = Math.Max(0, Math.Min(at.Value.X, area.Width - boxWidth));
+            double y = Math.Max(0, Math.Min(at.Value.Y, area.Height - boxHeight));
+            HorizontalAlignment = HorizontalAlignment.Left;
+            VerticalAlignment = VerticalAlignment.Top;
+            Margin = new Thickness(x, y, 0, 0);
+            Height = boxHeight;
+        }
+
+        public void Show(UVoicePart part, LyricBoxNoteOrPhoneme noteOrPhoneme, string text, Point? at = null, bool keepPlacement = false) {
+            if (!keepPlacement) {
+                Place(at);
+            }
             viewModel.Part = part;
             viewModel.NoteOrPhoneme = noteOrPhoneme;
             viewModel.Text = text;

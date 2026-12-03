@@ -910,6 +910,21 @@ namespace OpenUtau.App.Controls {
             if (ViewModel.NotesContextMenuItems.Count > 0) {
                 ViewModel.NotesContextMenuItems.Clear();
             }
+            // Shift + right click on a note: open the lyric box (candidate list) at the cursor.
+            var lyricPart = ViewModel.NotesViewModel.Part;
+            if (args.KeyModifiers == KeyModifiers.Shift && lyricPart != null) {
+                var lyricHit = ViewModel.NotesViewModel.HitTest.HitTestNote(point.Position);
+                if (lyricHit.hitBody && lyricHit.note != null) {
+                    ViewModel.NotesViewModel.DeselectNotes();
+                    ViewModel.NotesViewModel.SelectNote(lyricHit.note, false);
+                    Point? lyricAt = null;
+                    if (LyricBox?.Parent is Visual lyricHost) {
+                        lyricAt = control.TranslatePoint(point.Position, lyricHost);
+                    }
+                    LyricBox?.Show(lyricPart, new LyricBoxNote(lyricHit.note), lyricHit.note.lyric, lyricAt);
+                    return;
+                }
+            }
             var selectedNotes = ViewModel.NotesViewModel.Selection.ToList();
             // Pitch Tools (PITD)
             if (ViewModel.EditTool.IsPitchTool) {
