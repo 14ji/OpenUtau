@@ -95,13 +95,29 @@ namespace OpenUtau.App.ViewModels {
             return octave * 12 + semitone;
         }
 
-        // "ら_F3" -> "ら", "ら2_F3S" -> "ら". Used so that a note that already has a pitch
-        // suffix still lists all the variants of its lyric.
+        // "ら_F3" -> "ら", "ら2_F3S" -> "ら", "a ら_F3S溜" -> "ら", "- あ_E3S" -> "あ".
+        // Used so that a note that already has a pitch suffix (or a VCV prefix)
+        // still lists all the variants of its lyric.
         static string BaseLyric(string lyric) {
             int i = lyric.IndexOf('_');
             string s = i > 0 ? lyric.Substring(0, i) : lyric;
+            int sp = s.LastIndexOf(' ');
+            if (sp >= 0 && sp < s.Length - 1) {
+                s = s.Substring(sp + 1);
+            }
             s = s.TrimEnd("0123456789".ToCharArray());
             return s.Length > 0 ? s : lyric;
+        }
+
+        // Same syllable as the base lyric: "き", "き2", "a き_C4" match "き",
+        // but "きゃ", "きゅ", "ひき" do not.
+        static bool MatchesBase(string alias, string baseText) {
+            string core = BaseLyric(alias);
+            if (!core.StartsWith(baseText, System.StringComparison.OrdinalIgnoreCase)) {
+                return false;
+            }
+            int end = baseText.Length;
+            return end >= core.Length || "ゃゅょぁぃぅぇぉャュョァィゥェォ".IndexOf(core[end]) < 0;
         }
 
         [Reactive] public partial UVoicePart? Part { get; set; }
@@ -151,8 +167,11 @@ namespace OpenUtau.App.ViewModels {
                 original = lyricPhoneme.Unwrap().phoneme;
             }
             string query = Text ?? string.Empty;
+            bool strictBase = false;
             if (query == original) {
                 query = BaseLyric(query);
+                // Only for kana/kanji lyrics; romaji lyrics keep the normal partial match.
+                strictBase = query.Any(ch => ch > 127);
             }
             var scheduler = TaskScheduler.FromCurrentSynchronizationContext();
             Task.Run(() => {
@@ -165,6 +184,7 @@ namespace OpenUtau.App.ViewModels {
                             ? $"{oto.Value.Set}"
                             : ThemeManager.GetString("oto.phonetic"),
                 })
+                .Where(s => !strictBase || MatchesBase(s.Alias, query))
                 // Often used first, then by pitch (C4 and C4S sit next to each other).
                 .OrderByDescending(s => usage.TryGetValue(s.Alias, out var c) ? c : 0)
                 .ThenBy(s => PitchKey(s.Alias))
