@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using DynamicData.Binding;
@@ -9,10 +9,90 @@ using ReactiveUI.Primitives;
 using ReactiveUI.SourceGenerators;
 
 namespace OpenUtau.App.ViewModels {
+    /// <summary>
+    /// Remembers how often each alias was chosen, per singer.
+    /// Saved to %AppData%\OpenUtau\lyric_usage.json
+    /// </summary>
+    static class LyricUsage {
+        static readonly object sync = new object();
+        static Dictionary<string, Dictionary<string, int>>? data;
+
+        static string FilePath => System.IO.Path.Combine(
+            System.Environment.GetFolderPath(System.Environment.SpecialFolder.ApplicationData),
+            "OpenUtau", "lyric_usage.json");
+
+        static Dictionary<string, Dictionary<string, int>> Load() {
+            if (data != null) {
+                return data;
+            }
+            try {
+                if (System.IO.File.Exists(FilePath)) {
+                    data = System.Text.Json.JsonSerializer
+                        .Deserialize<Dictionary<string, Dictionary<string, int>>>(System.IO.File.ReadAllText(FilePath));
+                }
+            } catch (System.Exception e) {
+                Serilog.Log.Error(e, "Failed to load lyric usage.");
+            }
+            if (data == null) {
+                data = new Dictionary<string, Dictionary<string, int>>();
+            }
+            return data;
+        }
+
+        public static Dictionary<string, int> Snapshot(string singerId) {
+            lock (sync) {
+                var all = Load();
+                return all.TryGetValue(singerId, out var d)
+                    ? new Dictionary<string, int>(d)
+                    : new Dictionary<string, int>();
+            }
+        }
+
+        public static void Increment(string singerId, string alias) {
+            if (string.IsNullOrEmpty(singerId) || string.IsNullOrEmpty(alias)) {
+                return;
+            }
+            lock (sync) {
+                var all = Load();
+                if (!all.TryGetValue(singerId, out var d)) {
+                    d = new Dictionary<string, int>();
+                    all[singerId] = d;
+                }
+                d[alias] = d.TryGetValue(alias, out var c) ? c + 1 : 1;
+                try {
+                    System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(FilePath)!);
+                    System.IO.File.WriteAllText(FilePath, System.Text.Json.JsonSerializer.Serialize(all));
+                } catch (System.Exception e) {
+                    Serilog.Log.Error(e, "Failed to save lyric usage.");
+                }
+            }
+        }
+    }
+
     partial class LyricBoxViewModel : ViewModelBase {
         public class SuggestionItem {
             public string Alias { get; set; } = string.Empty;
             public string Source { get; set; } = string.Empty;
+        }
+
+        const int MaxSuggestions = 1000;
+        static readonly System.Text.RegularExpressions.Regex pitchRegex =
+            new System.Text.RegularExpressions.Regex(@"_([A-G])(#?)(-?\d)");
+
+        // Pitch written in the alias, like "_C#4" or "_D3S". Aliases without a pitch go last.
+        static int PitchKey(string alias) {
+            var m = pitchRegex.Match(alias);
+            if (!m.Success) {
+                return int.MaxValue;
+            }
+            int semitone = "C.D.EF.G.A.B".IndexOf(m.Groups[1].Value[0]);
+            if (m.Groups[2].Value == "#") {
+                semitone++;
+            }
+            if (!int.TryParse(m.Groups[3].Value, out int octave)) {
+                return int.MaxValue;
+            }
+            return octave * 12 + semitone;
         }
 
         [Reactive] public partial UVoicePart? Part { get; set; }
@@ -54,14 +134,23 @@ namespace OpenUtau.App.ViewModels {
                 return;
             }
             var scheduler = TaskScheduler.FromCurrentSynchronizationContext();
-            Task.Run(() => singer.GetSuggestions(Text ?? "", IsAliasBox).Select(oto => new SuggestionItem() {
-                Alias = oto.Key,
-                Source = string.IsNullOrEmpty(oto.Value.Set)
-                    ? singer.Id
-                    : oto.Key == oto.Value.Alias
-                        ? $"{oto.Value.Set}"
-                        : ThemeManager.GetString("oto.phonetic"),
-            }).Take(32).ToList()).ContinueWith(task => {
+            Task.Run(() => {
+                var usage = LyricUsage.Snapshot(singer.Id);
+                return singer.GetSuggestions(Text ?? "", IsAliasBox).Select(oto => new SuggestionItem() {
+                    Alias = oto.Key,
+                    Source = string.IsNullOrEmpty(oto.Value.Set)
+                        ? singer.Id
+                        : oto.Key == oto.Value.Alias
+                            ? $"{oto.Value.Set}"
+                            : ThemeManager.GetString("oto.phonetic"),
+                })
+                // Often used first, then by pitch (C4 and C4S sit next to each other).
+                .OrderByDescending(s => usage.TryGetValue(s.Alias, out var c) ? c : 0)
+                .ThenBy(s => PitchKey(s.Alias))
+                .ThenBy(s => s.Alias, System.StringComparer.Ordinal)
+                .Take(MaxSuggestions)
+                .ToList();
+            }).ContinueWith(task => {
                 Suggestions.Clear();
                 if (!string.IsNullOrEmpty(Text) && Core.Util.ActiveLyricsHelper.Inst.Current != null) {
                     string text = Core.Util.ActiveLyricsHelper.Inst.Current.Convert(Text);
@@ -102,6 +191,10 @@ namespace OpenUtau.App.ViewModels {
                 if (Text == phoneme!.Unwrap().phoneme) {
                     return;
                 }
+            }
+            var usageSinger = DocManager.Inst.Project.tracks[Part.trackNo].Singer;
+            if (usageSinger != null && !string.IsNullOrEmpty(Text)) {
+                LyricUsage.Increment(usageSinger.Id, Text);
             }
             if (IsAliasBox) {
                 DocManager.Inst.StartUndoGroup("command.phoneme.edit");
