@@ -95,6 +95,15 @@ namespace OpenUtau.App.ViewModels {
             return octave * 12 + semitone;
         }
 
+        // "ら_F3" -> "ら", "ら2_F3S" -> "ら". Used so that a note that already has a pitch
+        // suffix still lists all the variants of its lyric.
+        static string BaseLyric(string lyric) {
+            int i = lyric.IndexOf('_');
+            string s = i > 0 ? lyric.Substring(0, i) : lyric;
+            s = s.TrimEnd("0123456789".ToCharArray());
+            return s.Length > 0 ? s : lyric;
+        }
+
         [Reactive] public partial UVoicePart? Part { get; set; }
         [Reactive] public partial LyricBoxNoteOrPhoneme? NoteOrPhoneme { get; set; }
         [Reactive] public partial bool IsVisible { get; set; }
@@ -133,10 +142,22 @@ namespace OpenUtau.App.ViewModels {
                 });
                 return;
             }
+            // While the box still shows the note's own lyric (just opened), search by its base
+            // lyric without the pitch suffix. Once the person types, search what they typed.
+            string original = string.Empty;
+            if (NoteOrPhoneme is LyricBoxNote lyricNote) {
+                original = lyricNote.Unwrap().lyric;
+            } else if (NoteOrPhoneme is LyricBoxPhoneme lyricPhoneme) {
+                original = lyricPhoneme.Unwrap().phoneme;
+            }
+            string query = Text ?? string.Empty;
+            if (query == original) {
+                query = BaseLyric(query);
+            }
             var scheduler = TaskScheduler.FromCurrentSynchronizationContext();
             Task.Run(() => {
                 var usage = LyricUsage.Snapshot(singer.Id);
-                return singer.GetSuggestions(Text ?? "", IsAliasBox).Select(oto => new SuggestionItem() {
+                return singer.GetSuggestions(query, IsAliasBox).Select(oto => new SuggestionItem() {
                     Alias = oto.Key,
                     Source = string.IsNullOrEmpty(oto.Value.Set)
                         ? singer.Id
